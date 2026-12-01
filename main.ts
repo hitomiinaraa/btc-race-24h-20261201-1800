@@ -1,3 +1,4 @@
+// Wait for momentum to confirm itself before risking capital on a move.
 import { runBars } from './vendor/makefun-bars.ts';
 
 const SYMBOL = 'CBBTC';
