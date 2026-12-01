@@ -19,6 +19,9 @@ let lastExitBar: number | null = null;
 let lastExitPeak: number | null = null;
 let probeActive = false;
 let probeEntryBar = 0;
+// A probe counts only once its buy actually fills, so this marker
+// remembers an unconfirmed probe order until the market answers.
+let probeOrderPending = false;
 
 function closeAgo(barsBack: number): number | undefined {
   const index = closes.length - 1 - barsBack;
@@ -46,7 +49,23 @@ function smallerBigint(a: bigint, b: bigint): bigint {
 await runBars({
   onBatch(state, batch) {
     for (const fill of batch.fills) {
-      if (fill.status === 'filled') filledCount++;
+      if (fill.status === 'filled') {
+        filledCount++;
+        if (fill.side === 'buy') {
+          if (probeOrderPending) {
+            probeActive = true;
+            probeEntryBar = barsSeen;
+            probeOrderPending = false;
+          } else {
+            probeActive = false;
+          }
+        } else if (fill.side === 'sell') {
+          probeActive = false;
+          probeOrderPending = false;
+        }
+      } else if (fill.status === 'rejected' && fill.side === 'buy') {
+        probeOrderPending = false;
+      }
     }
 
     const bar = batch.bars.find((item) => item.symbol === SYMBOL);
@@ -91,7 +110,6 @@ await runBars({
 
       lastExitBar = barsSeen;
       lastExitPeak = peakClose;
-      probeActive = false;
       return [{ side: 'sell', symbol: SYMBOL, qty: position.qty, max_slippage_bps: MAX_SLIPPAGE_BPS }];
     }
 
@@ -128,8 +146,7 @@ await runBars({
       if (probePercent !== null) {
         const notional = smallerBigint(state.cash, state.equity * probePercent / 100n);
         if (notional >= MIN_NOTIONAL) {
-          probeActive = true;
-          probeEntryBar = barsSeen;
+          probeOrderPending = true;
           peakClose = close;
           return [{ side: 'buy', symbol: SYMBOL, notional_quote_units: notional, max_slippage_bps: MAX_SLIPPAGE_BPS }];
         }
